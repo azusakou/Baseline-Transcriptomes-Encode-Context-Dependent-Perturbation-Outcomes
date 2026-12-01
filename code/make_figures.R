@@ -17,8 +17,8 @@ suppressPackageStartupMessages({
 })
 
 src <- file.path(project, "figures", "source_data")
-main_dir <- file.path(project, "output")
-ext_dir <- main_dir
+main_dir <- file.path(project, "output", "main")
+ext_dir <- file.path(project, "output", "supplementary")
 dir.create(main_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(ext_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -90,7 +90,7 @@ save_pub <- function(plot, filename, width_mm=183, height_mm=145, dpi=300) {
     grDevices::pdf(paste0(filename,".pdf"),width=width_mm/25.4,height=height_mm/25.4,family="Helvetica",useDingbats=FALSE)
   }
   print(plot);dev.off()
-  ragg::agg_png(file.path(main_dir,paste0(basename(filename),".png")),width=width_mm/25.4,height=height_mm/25.4,units="in",res=200,background="white")
+  ragg::agg_png(paste0(filename,".png"),width=width_mm/25.4,height=height_mm/25.4,units="in",res=200,background="white")
   print(plot);dev.off()
 }
 
@@ -223,18 +223,29 @@ p3b <- ggplot(sens_summary, aes(fate, validation, fill = fraction)) + geom_tile(
   geom_text(aes(label = label), size = 1.8) + scale_fill_gradient(low = "white", high = pal[["blue"]], limits = c(0,1)) +
   labs(x = NULL, y = NULL, fill = "Brier wins\nacross settings") + theme(axis.text.x = element_text(angle = 35, hjust = 1), legend.position = "right")
 
-ablation_plot <- function(label, colour) {
+ablation_plot <- function(label) {
   d <- read_src("figure3", paste0("replogle_", label, "_ablation")) %>%
-    filter(metric %in% c("brier", "spearman")) %>% mutate(fate = clean_fate(target), validation = gsub("_", "-", validation), metric = tools::toTitleCase(metric))
-  ggplot(d, aes(baseline_state_increment, fate, colour = validation)) +
+    filter(metric %in% c("brier", "spearman")) %>%
+    mutate(fate = clean_fate(target), validation = gsub("_", "-", validation),
+           multiplier = ifelse(metric == "brier", 1000, 1),
+           value = baseline_state_increment * multiplier, low = ci_low * multiplier, high = ci_high * multiplier,
+           metric_label = factor(metric, levels = c("brier", "spearman"),
+                                 labels = c("Brier\n(x 0.001)", "Spearman\nincrement")))
+  ggplot(d, aes(value, fate, colour = validation)) +
     geom_vline(xintercept = 0, linetype = 2, colour = pal[["grey"]], linewidth = .3) +
-    geom_errorbar(aes(xmin = ci_low, xmax = ci_high), orientation = "y", width = .18, linewidth = .4) + geom_point(size = 1.4) +
-    facet_wrap(~metric, scales = "free_x") + scale_x_continuous(breaks=function(x) pretty(x,n=2),labels=function(x) format(x,scientific=TRUE,digits=1)) + scale_colour_manual(values = c("leave-perturbation" = colour, "leave-gem-group" = pal[["red"]])) +
-    labs(x = "Baseline-state increment", y = NULL, colour = NULL, title = toupper(label)) + theme(legend.position = "bottom",axis.text.x=element_text(size=5.6,angle=20,hjust=1))
+    geom_errorbar(aes(xmin = low, xmax = high), orientation = "y", width = .18, linewidth = .4) +
+    geom_point(size = 1.4) + facet_wrap(~metric_label, scales = "free_x") +
+    scale_x_continuous(breaks = breaks_pretty(n = 3), labels = label_number(accuracy = .01)) +
+    scale_colour_manual(values = c("leave-perturbation" = pal[["blue"]], "leave-gem-group" = pal[["red"]]),
+                        breaks = c("leave-perturbation", "leave-gem-group"),
+                        labels = c("Perturbation held out", "GEM held out")) +
+    labs(x = "Baseline-state increment", y = NULL, colour = NULL, title = toupper(label)) +
+    theme(legend.position = "bottom", legend.text = element_text(size = 6.3),
+          strip.text = element_text(size = 6.6, margin = margin(t = 3, b = 4)),
+          axis.text.x = element_text(size = 6.1), plot.margin = margin(4, 6, 3, 3))
 }
-p3c <- ablation_plot("k562", pal[["blue"]])
-p3d <- ablation_plot("rpe1", pal[["teal"]])
-p3d <- p3d + guides(colour = "none")
+p3c <- ablation_plot("k562")
+p3d <- ablation_plot("rpe1") + guides(colour = "none")
 
 held <- bind_rows(
   read_src("figure3", "replogle_k562_ablation") %>% mutate(cell_line = "K562"),
@@ -244,7 +255,7 @@ p3e <- ggplot(held, aes(fate, baseline_state_increment, fill = cell_line)) + geo
   geom_col(position = position_dodge(width = .72), width = .62) +
   geom_errorbar(aes(ymin=ci_low,ymax=ci_high),position=position_dodge(width=.72),width=.15,linewidth=.35) +
   scale_fill_manual(values = c(K562 = pal[["blue2"]], RPE1 = pal[["teal2"]])) +
-  labs(x = NULL, y = "Held-GEM correlation increment", fill = NULL) + theme(legend.position = "bottom")
+  labs(x = NULL, y = "Held-GEM Spearman\nincrement", fill = NULL) + theme(legend.position = "bottom")
 
 fig3 <- (p3a | p3b) / (p3c | p3d) / patchwork::free(p3e, type = "label", side = "l") + plot_layout(heights = c(.9, 1.05, .82)) +
   plot_annotation(tag_levels = "a")
@@ -307,7 +318,7 @@ p4c <- ggplot(axes, aes(coefficient, feature_order, colour = direction)) +
   scale_colour_manual(values = c(Positive = pal[["blue"]], Negative = pal[["red"]]), breaks = c("Positive", "Negative")) +
   guides(colour = guide_legend(override.aes = list(shape = 16, linewidth = 0, alpha = 1))) +
   scale_x_continuous(limits = c(-coef_limit, coef_limit), breaks = c(-10, 0, 10), expand = expansion(mult = .06)) +
-  labs(x = expression("Conditional coefficient ("*10^{-3}*")"), y = NULL, colour = NULL, title = "Outcome-associated transcriptional features") +
+  labs(x = expression("Conditional coefficient ("*10^{-3}*")"), y = NULL, colour = NULL, title = "Descriptive conditional coefficients") +
   figure4_theme + theme(legend.position = "bottom", legend.key.height = unit(2.5, "mm"), legend.margin = margin(t = 0, b = 0), strip.text = element_text(size = 7.5, face = "bold"),
     axis.line.y = element_blank(), axis.ticks.y = element_blank(), panel.spacing.x = unit(7, "mm"))
 
@@ -403,18 +414,37 @@ save_pub(p_ed2, file.path(ext_dir,"ExtendedData2_mixseq_sensitivity"), 183, 105)
 # Extended Data 3 ------------------------------------------------------------
 ed3 <- read_src("extended_data3", "cross_task_dataset_metrics") %>% filter(model!="training_mean") %>% mutate(target=clean_fate(target),validation=gsub("_"," ",validation))
 ed3sum <- ed3 %>% group_by(validation,target,model,metric) %>% summarise(value=mean(value,na.rm=TRUE),.groups="drop") %>% filter(metric %in% c("spearman","mse"))
-p_ed3 <- ggplot(ed3sum,aes(target,interaction(validation,metric,sep=" | "),fill=value)) + geom_tile(colour="white",linewidth=.35) + geom_text(aes(label=sprintf("%.2f",value)),size=1.35) +
-  facet_wrap(~model,nrow=1) + scale_fill_gradient2(low=pal[["red"]],mid="white",high=pal[["blue"]],midpoint=0) + labs(x=NULL,y=NULL,fill="Mean") + theme(axis.text.x=element_text(angle=40,hjust=1),axis.text.y=element_text(size=6))
-save_pub(p_ed3, file.path(ext_dir,"ExtendedData3_cross_transfer"), 183, 115)
+transfer_panel <- function(metric_name) {
+  d <- ed3sum %>% filter(metric == metric_name) %>% mutate(validation = recode(validation, `leave task` = "Cytokine task", `leave dataset larry primary` = "LARRY dataset", `leave dataset cross platform stress` = "Across platforms"))
+  p <- ggplot(d, aes(target, validation, fill = value)) +
+    geom_tile(colour = "white", linewidth = .35) +
+    geom_text(aes(label = sprintf("%.3f", value)), size = 2.1) +
+    labs(x = NULL, y = NULL, fill = ifelse(metric_name == "mse", "MSE", "Spearman"),
+         title = ifelse(metric_name == "mse", "Mean squared error", "Spearman correlation")) +
+    theme(axis.text.x = element_text(angle = 25, hjust = 1), axis.text.y = element_text(size = 6.5))
+  if (metric_name == "mse") p + scale_fill_gradient(low = "white", high = pal[["blue"]]) else
+    p + scale_fill_gradient2(low = pal[["red"]], mid = "white", high = pal[["blue"]], midpoint = 0)
+}
+p_ed3 <- transfer_panel("spearman") / transfer_panel("mse") + plot_annotation(tag_levels = "a")
+save_pub(p_ed3, file.path(ext_dir,"ExtendedData3_cross_transfer"), 183, 145)
 
 # Extended Data 4 ------------------------------------------------------------
 ed4 <- bind_rows(read_src("extended_data4","replogle_k562_fold_metrics") %>% mutate(cell_line="K562"), read_src("extended_data4","replogle_rpe1_fold_metrics") %>% mutate(cell_line="RPE1")) %>%
   mutate(fate=clean_fate(target),model=clean_model(model),validation=gsub("_","-",validation))
 ed4sum <- mean_ci(ed4,c("cell_line","validation","fate","model","metric")) %>% filter(is.finite(mean))
-p_ed4 <- ggplot(ed4sum,aes(model,mean,colour=model)) + geom_point(size=1.2) + geom_errorbar(aes(ymin=mean-ci,ymax=mean+ci),width=.15) +
-  facet_grid(cell_line+validation~metric+fate,scales="free_y") + scale_colour_manual(values=c("baseline + perturbation"=pal[["blue"]],"perturbation descriptor"=pal[["teal"]],"training mean"=pal[["light"]])) +
-  labs(x=NULL,y="Fold mean ± 95% CI",colour=NULL) + theme(axis.text.x=element_blank(),axis.ticks.x=element_blank(),legend.position="bottom",strip.text=element_text(size=6))
-save_pub(p_ed4, file.path(ext_dir,"ExtendedData4_replogle_full"), 183, 145)
+ed4sum <- ed4sum %>% mutate(context = factor(paste(cell_line, validation, sep = " | "),
+      levels = c("K562 | leave-perturbation", "K562 | leave-gem-group", "RPE1 | leave-perturbation", "RPE1 | leave-gem-group")),
+    metric = factor(metric, levels = c("brier", "mae", "spearman"), labels = c("Brier score", "MAE", "Spearman")),
+    fate = factor(fate, levels = c("apoptosis", "proliferation", "stress")))
+p_ed4 <- ggplot(ed4sum, aes(fate, mean, colour = model)) +
+  geom_point(position = position_dodge(width = .55), size = 1.3) +
+  geom_errorbar(aes(ymin = mean - ci, ymax = mean + ci), position = position_dodge(width = .55), width = .18, linewidth = .35) +
+  facet_wrap(vars(context, metric), ncol = 3, scales = "free_y") +
+  scale_colour_manual(values = c("baseline + perturbation" = pal[["blue"]], "perturbation descriptor" = pal[["teal"]], "training mean" = pal[["grey"]])) +
+  labs(x = NULL, y = "Fold mean and descriptive 95% interval", colour = NULL) +
+  theme(axis.text.x = element_text(angle = 25, hjust = 1, size = 6.4), legend.position = "bottom",
+        strip.text = element_text(size = 6.6), panel.spacing.y = unit(5, "mm"), panel.spacing.x = unit(5, "mm"))
+save_pub(p_ed4, file.path(ext_dir,"ExtendedData4_replogle_full"), 183, 180)
 
 # Extended Data 5 ------------------------------------------------------------
 cov <- read_src("extended_data5","panel_module_coverage") %>% distinct(module_type,module,genes_specified,genes_present) %>% mutate(fraction=genes_present/genes_specified,module=clean_fate(module))
@@ -437,14 +467,17 @@ clinical_adjusted <- dat("ispy2_arm_adjustment_pooled_metrics") %>% filter(model
 clinical <- bind_rows(clinical_adjusted, clinical_reference %>% filter(cohort=="beataml")) %>%
   filter(metric=="auroc") %>% mutate(cohort=cohort_name(cohort),model=model_name(model))
 p6b <- ggplot(clinical,aes(estimate,model,colour=cohort))+geom_vline(xintercept=.5,linetype=2,colour=pal[["light"]])+geom_errorbar(aes(xmin=ci_low,xmax=ci_high),orientation="y",width=.18,position=position_dodge(width=.45),linewidth=.4)+geom_point(size=1.4,position=position_dodge(width=.45))+scale_colour_manual(values=c(`I-SPY2`=pal[["blue"]],BeatAML=pal[["teal"]]))+labs(x="Pooled out-of-fold AUROC (95% CI)",y=NULL,colour=NULL)+theme(legend.position="bottom",axis.text.y=element_text(size=6.4))
-ann <- dat("clinical_annotation_response") %>% mutate(cohort=cohort_name(cohort),label=gsub("−","-",label)) %>% filter(n>=10)
+ann <- dat("clinical_annotation_response") %>% mutate(cohort=cohort_name(cohort),label=gsub("−","-",label),
+  label = recode(label, Favorable = "Favourable"),
+  label = factor(label, levels = c("Favourable", "Intermediate", "Adverse", "HR-/HER2-", "HR-/HER2+", "HR+/HER2-", "HR+/HER2+"))) %>% filter(n>=10)
 p6c <- ggplot(ann,aes(label,fraction,fill=cohort))+geom_col(width=.65)+geom_errorbar(aes(ymin=ci_low,ymax=ci_high),width=.15,linewidth=.35)+geom_text(aes(label=paste0("n=",n)),y=.98,size=2)+facet_wrap(~cohort,scales="free_x")+scale_fill_manual(values=c(`I-SPY2`=pal[["blue2"]],BeatAML=pal[["teal2"]]))+scale_y_continuous(labels=percent,limits=c(0,1.04))+labs(x=NULL,y="Observed response fraction (95% CI)")+theme(legend.position="none",axis.text.x=element_text(angle=35,hjust=1,size=6))
 cv <- dat("clinical_fold_metrics") %>% filter(model=="PFE") %>% mutate(cohort=cohort_name(cohort),metric=recode(metric,auroc="AUROC",average_precision="AP",balanced_accuracy="Bal. accuracy"))
 chance <- data.frame(cohort=c("I-SPY2","BeatAML"),metric="AP",reference=c(319/987,217/317))
 p6d <- ggplot(cv,aes(cohort,value,colour=cohort))+geom_hline(data=chance,aes(yintercept=reference,colour=cohort),linetype=2,linewidth=.4)+geom_boxplot(width=.52,outlier.shape=NA,linewidth=.4)+geom_point(position=position_jitter(width=.08,seed=20261116),size=.75)+facet_wrap(~metric)+scale_colour_manual(values=c(`I-SPY2`=pal[["blue"]],BeatAML=pal[["teal"]]))+labs(x=NULL,y="Fivefold PFE response metric")+theme(legend.position="none",axis.text.x=element_text(angle=25,hjust=1,size=6))
-surv <- dat("clinical_survival") %>% filter(term=="response_coordinate") %>% mutate(label=ifelse(model=="unadjusted",paste0("Unadjusted (n=",n,")"),paste0("Age + ELN adjusted (n=",n,")")))
+surv <- dat("round2_beataml_survival") %>% filter(model != "unadjusted_all") %>%
+  mutate(label = ifelse(model == "unadjusted_matched", paste0("Unadjusted (n=",n,")"), paste0("Age + ELN adjusted (n=",n,")")))
 p6e <- ggplot(surv,aes(estimate,label))+geom_vline(xintercept=1,linetype=2,colour=pal[["grey"]])+geom_errorbar(aes(xmin=ci_low,xmax=ci_high),orientation="y",width=.16,linewidth=.45,colour=pal[["teal"]])+geom_point(size=1.8,colour=pal[["teal"]])+scale_x_log10(breaks=c(.6,.8,1,1.2))+labs(x="BeatAML survival hazard ratio per SD (95% CI)",y=NULL)
-fig6 <- p6b+p6c+p6d+p6e+plot_layout(design="AAAA\nBBCC\nDDDD",heights=c(1.05,1.25,.65))+plot_annotation(tag_levels="a")
+fig6 <- p6b+patchwork::free(p6c,type="label",side="l")+patchwork::free(p6d,type="label",side="l")+p6e+plot_layout(design="AAAA\nBBCC\nDDDD",heights=c(1.05,1.25,.65))+plot_annotation(tag_levels="a")
 save_pub(fig6,file.path(main_dir,"Figure6_patient_fate_embedding"),183,146)
 
 # Supplementary calibration: binned means describe fractional branch targets.
@@ -477,3 +510,18 @@ save_pub(wc/wd+plot_annotation(tag_levels="a"),file.path(ext_dir,"Supplementary1
 gc <- curve(extra %>% filter(dataset!="Waddington-OT"))+facet_grid(dataset~target)+scale_colour_manual(values=c(leave_perturbation=pal[["blue"]],leave_gem_group=pal[["orange"]]),labels=c(leave_perturbation="Perturbation held out",leave_gem_group="GEM held out"))
 gd <- ggplot(extra_dist %>% filter(dataset!="Waddington-OT"),aes(value))+geom_histogram(bins=20,fill=pal[["blue2"]],colour="white",linewidth=.15)+facet_grid(dataset~target,scales="free_y")+labs(x="Observed program fraction",y="Pairs")
 save_pub(gc/gd+plot_annotation(tag_levels="a"),file.path(ext_dir,"Supplementary13_genetic_calibration"),183,205)
+
+# Lineage-specific early-progenitor comparison: fixed OOF errors and clone resamples.
+branches <- dat("round2_larry_branch_specific") %>%
+  mutate(dataset = recode(dataset, in_vitro = "In vitro: 1,222 clones", cytokine = "Cytokine: 1,001 clones"),
+         branch = gsub("_", " ", branch),
+         branch = sub("plasmacytoid dc", "plasmacytoid DC", branch),
+         dataset = factor(dataset, levels = c("In vitro: 1,222 clones", "Cytokine: 1,001 clones")))
+p14 <- ggplot(branches, aes(difference, branch)) +
+  geom_vline(xintercept = 0, linetype = 2, colour = pal[["grey"]], linewidth = .3) +
+  geom_errorbar(aes(xmin = family_low, xmax = family_high), orientation = "y", width = .16, linewidth = .45, colour = "#B8C0C9") +
+  geom_errorbar(aes(xmin = ci_low, xmax = ci_high), orientation = "y", width = 0, linewidth = .8, colour = pal[["blue"]]) +
+  geom_point(size = 1.5, colour = pal[["blue"]]) + facet_wrap(~dataset, scales = "free_y") +
+  labs(x = "Brier difference: ridge minus nearest neighbours", y = NULL) +
+  theme(axis.text.y = element_text(size = 6.5), panel.spacing.x = unit(6, "mm"))
+save_pub(p14, file.path(ext_dir, "Supplementary14_larry_lineage_specific"), 183, 140)

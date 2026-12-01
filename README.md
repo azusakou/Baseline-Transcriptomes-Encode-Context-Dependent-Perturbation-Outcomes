@@ -22,7 +22,7 @@ This checks the released prediction/target results. It does not retrain encoders
 
 ## Figures from the compact numerical sources
 
-Unpack `derived_data.zip` in this directory, then run `Rscript code/make_figures.R`. Required R packages are ggplot2, patchwork, dplyr, tidyr, scales, ggrepel, svglite and ragg. Outputs go to `output/`. This recreates the figures from the released numerical sources.
+Unpack `derived_data.zip` in this directory, then run `Rscript code/make_figures.R`. Required R packages are ggplot2, patchwork, dplyr, tidyr, scales, ggrepel, svglite and ragg. Outputs go to `output/main/` and `output/supplementary/`. This recreates the figures from the released numerical sources.
 
 ## Molecular and treatment-regimen comparisons
 
@@ -70,3 +70,21 @@ LARRY targets are experimentally lineage linked. MIX-seq and Replogle targets ar
 - BeatAML: cBioPortal study `aml_ohsu_2022`; https://doi.org/10.1016/j.ccell.2022.07.002
 
 Source data retain their original terms. No raw patient or expression data are redistributed here.
+
+## Paired lineage and matched clinical analyses
+
+The released clone predictions support paired ridge-minus-nearest-neighbour comparisons with 10,000 whole-clone resamples. `round2_larry_annotation_paired.tsv` also tests expression against the matched annotation-and-condition-only comparator in the restricted progenitor populations. `round2_larry_branch_specific.tsv` includes every descendant branch in the day-2 undifferentiated benchmarks and simultaneous intervals across 21 outcomes. After unpacking `derived_data.zip`, replay these directly:
+
+```bash
+python code/round2_analysis.py --phase paired
+```
+
+The matched BeatAML survival source contains only hashed patient identifiers, existing held-out response probabilities, survival annotations and the covariates required for the Cox comparisons. `round2_beataml_survival.tsv` reports unadjusted and adjusted models on the same 303 patients, alongside the original full-set comparison. The lightweight replay checks these estimates.
+
+`code/round2_clinical_regularization.py` performs three inner patient-grouped folds inside each original outer training fold. Each inner split refits rank transformations, categorical encodings, standardization and the supervised PFE encoder. The C grid is 0.002, 0.02, 0.2, 2 and 20, selected by mean inner AUROC. Released files include inner scores, chosen penalties, numerical fidelity checks and hashed held-out probabilities. For full retraining, first regenerate the source-linked clinical and treatment-arm references as described above, then run:
+
+```bash
+python code/round2_clinical_regularization.py --project-root /path/to/project --source-root /path/to/source_data --data-dir /path/to/base_and_arm_results --output-dir /path/to/regularization_results
+```
+
+The figures preserve the distinction between descriptive t-based fold intervals, grouped percentile intervals and matched-case survival intervals. No raw expression matrix or duplicate clone prediction matrix is added for these analyses.

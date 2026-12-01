@@ -22,5 +22,20 @@ with zipfile.ZipFile(root / "derived_data.zip") as z:
     assert np.isclose(increment, row.delta, atol=1e-12)
     print("I-SPY2 five-gene AUROC increment after regimen adjustment:", increment, (row.ci_low, row.ci_high))
     print(table("mixseq_molecular_compact").to_string(index=False))
-    survival = table("clinical_survival")
+    paired_lineage = table("round2_larry_paired")
+    assert len(paired_lineage) == 6 and (paired_lineage.ci_high < 0).all()
+    print(paired_lineage.to_string(index=False))
+    print(table("round2_clinical_C_metrics").to_string(index=False))
+    survival = table("round2_beataml_survival")
     assert set(survival["n"]) == {317, 303}
+    source = table("round2_beataml_survival_inputs")
+    from statsmodels.duration.hazard_regression import PHReg
+    for _, row in survival.iterrows():
+        d = source.copy() if row.model == "unadjusted_all" else source[source.complete_case].copy()
+        score = (d.predicted - d.predicted.mean()) / d.predicted.std(ddof=1)
+        x = score.to_numpy()[:,None]
+        if row.model == "age_ELN_adjusted_matched":
+            x = np.column_stack([score,(d.age-d.age.mean())/d.age.std(ddof=0),pd.get_dummies(d.ELN,drop_first=True,dtype=float)])
+        fit = PHReg(d.OS_MONTHS.to_numpy(),x,status=d.OS_EVENT.to_numpy()).fit(disp=False)
+        assert np.isclose(np.exp(fit.params[0]),row.estimate,atol=1e-12)
+    print(survival.to_string(index=False))
