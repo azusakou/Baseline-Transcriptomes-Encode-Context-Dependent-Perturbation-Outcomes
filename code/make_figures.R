@@ -82,9 +82,9 @@ save_pub <- function(plot, filename, width_mm=183, height_mm=145, dpi=300) {
   selection <- strsplit(Sys.getenv("FIGURE_SELECTION", ""), ",", fixed = TRUE)[[1]]
   if (length(selection) && nzchar(selection[1]) && !base %in% selection) return(invisible(NULL))
   if(base %in% names(aliases)) filename <- file.path(dirname(filename), aliases[[base]])
-  if (base %in% c("Figure1_study_design", "Figure4_mechanism_axes", "Figure5_spatial_niches", "Figure6_patient_fate_embedding") && capabilities("aqua")) {
+  if (base %in% c("Figure1_study_design", "Figure4_mechanism_axes", "Figure5_spatial_niches", "Figure6_patient_fate_embedding", "Supplementary15_matched_cytokine") && capabilities("aqua")) {
     grDevices::quartz(type="pdf",file=paste0(filename,".pdf"),width=width_mm/25.4,height=height_mm/25.4,family="Helvetica")
-  } else if (base %in% c("Figure1_study_design", "Figure4_mechanism_axes", "Figure5_spatial_niches", "Figure6_patient_fate_embedding") && capabilities("cairo")) {
+  } else if (base %in% c("Figure1_study_design", "Figure4_mechanism_axes", "Figure5_spatial_niches", "Figure6_patient_fate_embedding", "Supplementary15_matched_cytokine") && capabilities("cairo")) {
     grDevices::cairo_pdf(paste0(filename,".pdf"),width=width_mm/25.4,height=height_mm/25.4,family="Helvetica")
   } else {
     grDevices::pdf(paste0(filename,".pdf"),width=width_mm/25.4,height=height_mm/25.4,family="Helvetica",useDingbats=FALSE)
@@ -525,3 +525,32 @@ p14 <- ggplot(branches, aes(difference, branch)) +
   labs(x = "Brier difference: ridge minus nearest neighbours", y = NULL) +
   theme(axis.text.y = element_text(size = 6.5), panel.spacing.x = unit(6, "mm"))
 save_pub(p14, file.path(ext_dir, "Supplementary14_larry_lineage_specific"), 183, 140)
+
+# Shared observed early lineage baseline, compared across cytokine conditions.
+matched <- dat("matched_cytokine_clone_pairs") %>% arrange(clone_id)
+set.seed(20261201)
+matched$horizontal_offset <- runif(nrow(matched), -.12, .12)
+matched_summary <- dat("matched_cytokine_summary") %>% filter(minimum_descendants_each_arm == 1)
+cytokine_panel <- function(branch, title) {
+  rows <- bind_rows(
+    matched %>% transmute(clone_id, position = 1, condition = "M-CSF", value = .data[[paste0("p_branch_", branch, "_M")]], horizontal_offset),
+    matched %>% transmute(clone_id, position = 2, condition = "G-CSF", value = .data[[paste0("p_branch_", branch, "_G")]], horizontal_offset)
+  ) %>% mutate(condition = factor(condition, levels = c("M-CSF", "G-CSF")), x = position + horizontal_offset)
+  means <- rows %>% group_by(position) %>% summarise(value = mean(value), .groups = "drop")
+  estimate <- matched_summary %>% filter(endpoint == paste0(branch, "_G_minus_M"))
+  subtitle <- sprintf("G-CSF minus M-CSF: %+.1f pp\nFamily 95%% interval: %.1f to %.1f pp", 100*estimate$paired_mean_difference, 100*estimate$family_low, 100*estimate$family_high)
+  ggplot(rows, aes(x, value, group = clone_id)) +
+    geom_line(colour = "#BDC4CA", linewidth = .3, alpha = .48) +
+    geom_point(aes(colour = condition), size = 1.1, alpha = .65) +
+    geom_point(data = means, aes(position, value), inherit.aes = FALSE, shape = 18, size = 3, colour = pal[["ink"]]) +
+    scale_colour_manual(values = c(`M-CSF` = pal[["teal"]], `G-CSF` = pal[["blue"]])) +
+    scale_x_continuous(breaks = 1:2, labels = c("M-CSF", "G-CSF"), limits = c(.65, 2.35)) +
+    scale_y_continuous(breaks = seq(0, 1, .25), labels = label_percent(accuracy = 1)) +
+    coord_cartesian(ylim = c(-.02, 1.03)) +
+    labs(x = "Cytokine condition", y = "Observed descendant fraction", colour = NULL, title = title, subtitle = subtitle) +
+    theme(legend.position = "bottom", plot.subtitle = element_text(size = 7, lineheight = 1.1),
+          plot.title = element_text(size = 8.2, margin = margin(b = 4)), plot.margin = margin(4, 5, 3, 3))
+}
+fig15 <- cytokine_panel("monocyte", "Monocyte descendants") + cytokine_panel("neutrophil", "Neutrophil descendants") +
+  plot_layout(guides = "collect") + plot_annotation(tag_levels = "a") & theme(legend.position = "bottom")
+save_pub(fig15, file.path(ext_dir, "Supplementary15_matched_cytokine"), 183, 110)

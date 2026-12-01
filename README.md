@@ -88,3 +88,16 @@ python code/round2_clinical_regularization.py --project-root /path/to/project --
 ```
 
 The figures preserve the distinction between descriptive t-based fold intervals, grouped percentile intervals and matched-case survival intervals. No raw expression matrix or duplicate clone prediction matrix is added for these analyses.
+
+## Shared early clone profiles across cytokine conditions
+
+The source LARRY study (Weinreb et al., 2020) established early lineage priming and cytokine-dependent clonal plasticity. The matched analysis here quantifies myeloid composition among 41 clones in the day-2 undifferentiated subset, using the same observed early baseline-cell set for both M-CSF and G-CSF targets. Equal-clone mean neutrophil fractions were 5.0% and 21.3%, respectively, a paired G-CSF-minus-M-CSF difference of 16.3 percentage points (simultaneous 95% interval, 5.0–29.8, across the monocyte and neutrophil outcomes). The source-verified paired table, all depth sensitivities and metadata are compact additions to `derived_data.zip`. No expression matrix is added.
+
+After unpacking the archive, reproduce all endpoint and depth summaries without downloading expression data:
+
+```bash
+python code/matched_cytokine_analysis.py --pairs results/matched_cytokine_clone_pairs.tsv --output-dir reproduced/matched_cytokine
+FIGURE_SELECTION=Supplementary15_matched_cytokine Rscript code/make_figures.R
+```
+
+For independent verification from the source-linked H5AD metadata and existing target/assignment tables, use the same script with `--source-h5ad`, `--targets` and `--assignments` instead of `--pairs`. The script verifies day-2 eligibility, identical observed baseline-cell sets and source day-6 counts. Intervals resample paired captured clones; depth restrictions are descriptive sensitivities. Condition differences in captured composition integrate differentiation, survival and expansion and do not isolate cytokine instruction.
