@@ -101,3 +101,17 @@ FIGURE_SELECTION=Supplementary15_matched_cytokine Rscript code/make_figures.R
 ```
 
 For independent verification from the source-linked H5AD metadata and existing target/assignment tables, use the same script with `--source-h5ad`, `--targets` and `--assignments` instead of `--pairs`. The script verifies day-2 eligibility, identical observed baseline-cell sets and source day-6 counts. Intervals resample paired captured clones; depth restrictions are descriptive sensitivities. Condition differences in captured composition integrate differentiation, survival and expansion and do not isolate cytokine instruction.
+
+## Exploratory prediction of paired cytokine responses
+
+The matched mean cytokine contrast above quantifies known plasticity; it does not identify which early clones are more responsive to a change in cytokine. A separate focused test predicts each clone's paired G-CSF-minus-M-CSF monocyte and neutrophil fractions. Five clone-held-out folds use five training-cell-fitted SVD coordinates, clone means, training-clone standardization and ridge penalty 10. The source expression matrix is unchanged, and no gene-set or model-setting search is performed.
+
+The test did not establish response prediction beyond the training-clone mean: monocyte state-minus-mean MSE difference −0.00409 (simultaneous 95% interval, −0.02073 to 0.00704; permutation Holm P=0.281), and neutrophil difference +0.00687 (−0.00512 to 0.02029; P=0.542). Depth-controlled comparisons also had intervals spanning zero. These findings concern the fixed low-dimensional model in a sparsely sampled 41-clone subset and do not establish an absence of state-dependent cytokine regulation.
+
+The compact fold-specific design includes only coordinates and analysis metadata, with no expression matrix. Replay the comparisons, numerical predictions, 10,000 clone resamples and 5,000 full-response-vector permutations after unpacking `derived_data.zip`:
+
+```bash
+python code/conditional_cytokine_response.py --pairs results/matched_cytokine_clone_pairs.tsv --design results/conditional_cytokine_design.npz --output-dir reproduced/conditional_cytokine
+```
+
+To independently rebuild the fold-specific SVD from source-linked metadata and expression, replace `--design` with `--source-h5ad /path/to/larry_cytokine.h5ad --assignments /path/to/larry_cytokine_baseline_assignments.tsv`. The source mode verifies the same baseline-cell sets and reconstructs both arms' descendant fractions before fitting. Primary interval coverage and Holm correction span two outcomes; the depth-controlled sensitivity is descriptive. Cached linear ridge maps are numerically checked against separately fitted scikit-learn models, allowing exact refitting under permuted labels without repeating label-independent SVD.
