@@ -2,6 +2,8 @@
 
 Code and compact derived data for **Baseline transcriptomic states encode context-dependent information about lineage and perturbation outcomes across single-cell systems**.
 
+The additional lineage analyses distinguish a conditional RNA-state association from regulator activity or a causal fate mechanism. Complete hypothesis families, specificity tests and unsuccessful replication analyses are retained.
+
 The release contains the analysis code, processed outcome targets, out-of-fold predictions, comparator results, permutation results and numerical figure sources. It excludes manuscripts, peer-review correspondence, raw patient expression, raw single-cell expression, trained neural-network checkpoints and redundant images. Patient identifiers in released prediction rows are replaced by hashes; source datasets remain available from their original studies.
 
 ## Contents
@@ -22,7 +24,7 @@ This checks the released prediction/target results. It does not retrain encoders
 
 ## Figures from the compact numerical sources
 
-Unpack `derived_data.zip` in this directory, then run `Rscript code/make_figures.R`. Required R packages are ggplot2, patchwork, dplyr, tidyr, scales, ggrepel, svglite and ragg. Outputs go to `output/main/` and `output/supplementary/`. This recreates the figures from the released numerical sources.
+Unpack `derived_data.zip` and `lineage_validation_data.zip` in this directory, then run `Rscript code/make_figures.R`. Required R packages are ggplot2, patchwork, dplyr, tidyr, scales, ggrepel, svglite and ragg. Outputs go to `output/main/` and `output/supplementary/`. This recreates the figures from the released numerical sources.
 
 ## Molecular and treatment-regimen comparisons
 
@@ -115,3 +117,43 @@ python code/conditional_cytokine_response.py --pairs results/matched_cytokine_cl
 ```
 
 To independently rebuild the fold-specific SVD from source-linked metadata and expression, replace `--design` with `--source-h5ad /path/to/larry_cytokine.h5ad --assignments /path/to/larry_cytokine_baseline_assignments.tsv`. The source mode verifies the same baseline-cell sets and reconstructs both arms' descendant fractions before fitting. Primary interval coverage and Holm correction span two outcomes; the depth-controlled sensitivity is descriptive. Cached linear ridge maps are numerically checked against separately fitted scikit-learn models, allowing exact refitting under permuted labels without repeating label-independent SVD.
+
+## Additional lineage controls and molecular-state analyses
+
+The primary prospective lineage results use only day-2 undifferentiated baseline cells. In the cytokine experiment these profiles precede allocation to the later culture arms. Expanded days-2-and-4 profiles are a separate measurement-window comparison: day-4 cytokine profiles were already exposed and could include sampled sisters from another arm.
+
+The paired-response comparison in the manuscript excludes all 41 paired test clones from representation and head fitting, training instead on 502 single-arm clones. Its interaction-minus-additive MSE differences are −0.001183 for monocytes and +0.000213 for neutrophils, with simultaneous intervals spanning zero. The earlier within-41-clone cross-validation above is retained as a descriptive diagnostic, not substituted for this stronger held-out test.
+
+`lineage_validation_data.zip` adds strict day-2 scalar benchmarks, six-programme and 40-individual-RNA comparators, the held-out cytokine interaction test, complete regulator/programme screens, frozen candidates, specificity analyses, external RNA/accessibility assessments, knockout score tests and the frozen residual decoder. All tested candidates and null results are included. `lineage_validation_workflow.zip` contains the corresponding original Python workflows and fixed network resources. These archives supplement the existing release files.
+
+The final exploratory discovery family contains 428 distinct hypotheses: 61 earlier RNA associations, 48 Hallmark programmes and 319 unique eligible CollecTRI regulons. The 15 earlier CollecTRI tests are counted once. Ten discovery-qualified hypotheses form the complete cytokine and external-RNA follow-up families; earlier unsuccessful tests are retained. The sequential exploratory history and technical implementation amendments are preserved in the frozen plans and provenance files.
+
+An 18-target NFAT5-annotated RNA module was associated with a lower captured neutrophil share among myeloid descendants in the discovery data and the separately generated LARRY cytokine experiment, conditional on the fixed covariates and Nfat5 RNA. This describes a molecular-state association. The planned negative-discovery-direction matched-set test gave P=0.002997 and six-test q=0.017982; the separate two-sided absolute-magnitude sensitivity gave P=0.012987 and q=0.077922. Both definitions and results are released. They must not be interchanged.
+
+The module did not pass the independent-study CellTag RNA assessment. The complete four-test accessibility family and the additional PU.1-adjusted sensitivities did not establish motif support. In the separate NFAT5-knockout study, the frozen 18-target score did not decrease as predicted in posttransplant HSCs or MPPs (three biological samples per genotype and population; Holm-adjusted P=0.724 for both). These results do not validate an NFAT5-activity interpretation. The candidate-only residual decoder, which excludes the complete published in-vitro Table 3 marker list of 391 identities and conservative historical aliases, also failed both source-specific association tests after the planned two-source correction.
+
+The LARRY source-overlap audit compares complete sparse expression profiles, rather than integer clone IDs or reused library/barcode labels. No identical normalized cell profiles were found across the audited early cells and myeloid descendants; all 126 shared library/barcode labels corresponded to different expression profiles. The original author manifest describes the in-vitro and cytokine datasets as Experiments 1 and 3. This supports separate data generation; animal-level or donor-level independence is not established by the available metadata. CellTag comes from a different published study, but these datasets had already been used in earlier exploratory analyses and are not presented as preregistered untouched holdouts.
+
+## Offline replay of the additional analyses
+
+```bash
+python code/replay_lineage_validation.py
+```
+
+This checks archive hashes, refits 482 existing conditional models, reconstructs the complete correction families, reproduces the two random-set test definitions and the knockout score/Welch tests, and replays the saved-fold scalar/known-RNA comparators and held-out cytokine analysis. The shorter `--models-only` option skips the fixed-fold comparator replays. Temporary extraction is removed automatically.
+
+The 1.65 MB pooled design stores exact float64 model columns, outcomes, clone groups and weights without duplicating shared nuisance columns. It retains every test in the 428-hypothesis discovery family. The release includes all scores, designs, definitions, gene-eligibility lists, results and provenance needed for these numerical replays. Large preparation matrices and raw public count/motif files are represented by original SHA-256 values and exact download URLs. The compact replay does not reconstruct cell-level gene filtering, encoder/SVD training or source-overlap profiles; those operations require the source files and original workflows.
+
+Original Python workflows and frozen definitions are copied byte for byte. The portable figure and source-audit entry points change filesystem arguments and, for the figure, the PDF device/font option; original source copies remain in the workflow archive. The new `validation/export_conditional_designs.py` packaging utility regenerates the pooled designs from the original prepared tables and source files using the unchanged analysis helpers. `validation/provenance/source_derived_index.json` identifies omitted redundant preparation matrices. Each archive has an internal checksum manifest, and the top-level `MANIFEST.tsv` covers the release files.
+
+After unpacking the two additional archives, reproduce the molecular-state figure with:
+
+```bash
+unzip lineage_validation_data.zip
+unzip lineage_validation_workflow.zip
+Rscript code/make_early_myeloid_figure.R validation/data output/main
+```
+
+The figure uses ggplot2, patchwork, dplyr and ragg. `FIGURE_FONT_FAMILY` selects the installed font. The source-audit entry point accepts `--project-root`, `--raw-root`, `--staged-root`, `--target-dir` and `--output-dir`; it requires the original public matrices and source metadata.
+
+Additional source records, exact file hashes and accessions are in `validation/provenance/external_hematopoiesis_source_manifest.json`: CellTag-multi (doi:10.1038/s41587-023-01931-4; GSE216521), the chromatin-factor screens (doi:10.1038/s41588-023-01471-2; GSE213511), and NFAT5 knockout HSC/MPP profiling (doi:10.1182/bloodadvances.2023011306; GSE228575/GSE228577). The GSE228634 RNA-seq libraries are not used as biological replicates, and the steady-state microarrays are not used as an alternate score test.

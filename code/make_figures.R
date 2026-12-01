@@ -2,7 +2,7 @@
 
 options(stringsAsFactors = FALSE)
 project <- normalizePath(getwd())
-.libPaths(c(file.path(project, "r_libs"), .libPaths()))
+
 
 suppressPackageStartupMessages({
   library(ggplot2)
@@ -16,6 +16,10 @@ suppressPackageStartupMessages({
   library(grid)
 })
 
+released_data_path <- function(name) {
+  candidate <- file.path(project,'validation','data',name)
+  if(file.exists(candidate)) candidate else file.path(project,'results',name)
+}
 src <- file.path(project, "figures", "source_data")
 main_dir <- file.path(project, "output", "main")
 ext_dir <- file.path(project, "output", "supplementary")
@@ -111,7 +115,7 @@ tile_text_plot <- function(data, x, y, fill, label = NULL, low = pal[["red2"]], 
 }
 
 # Figure 1 -------------------------------------------------------------------
-evidence <- read.delim(file.path(project, "results", "figure1_evidence_map.tsv"),
+evidence <- read.delim(released_data_path("figure1_evidence_map.tsv"),
                       check.names = FALSE, na.strings = character()) %>%
   mutate(y = seq(78, 14, length.out = n()),
          target_label = format(targets, big.mark = ",", trim = TRUE, scientific = FALSE),
@@ -164,39 +168,48 @@ fig1 <- ggplot() +
 save_pub(fig1, file.path(main_dir, "Figure1_study_design"), 183, 118)
 
 # Figure 2 -------------------------------------------------------------------
-branch <- read_src("figure2", "larry_branch_fold_metrics") %>% mutate(model = clean_model(model))
-scalar <- read_src("figure2", "larry_scalar_fold_metrics") %>% mutate(model = clean_model(model), target = clean_fate(target))
-lineage_scale <- read_src("figure2", "larry_lineage_scale")
+branch <- read.delim(released_data_path("larry_comparators.tsv")) %>%
+  filter(mode == "day2_undifferentiated", model %in% c("ridge", "training_mean"), metric %in% c("brier", "accuracy")) %>%
+  transmute(experiment = recode(dataset, in_vitro = "in vitro", cytokine = "cytokine"), fold,
+            branch = "macro", model = recode(model, ridge = "baseline latent", training_mean = "training mean"),
+            metric = recode(metric, accuracy = "top_branch_accuracy"), value)
+scalar <- read.delim(released_data_path("strict_day2_scalar_fold_metrics.tsv")) %>%
+  mutate(experiment = recode(dataset, in_vitro = "in vitro", cytokine = "cytokine"),
+         model = recode(model, state = "baseline latent", training_mean = "training mean",
+                        count = "early count", count_state = "count + state"),
+         target = recode(target, clone_expansion = "captured yield", transition_entropy = "lineage diversity",
+                         p_rare_fate = "rare-fate fraction", p_differentiation = "differentiated fraction"))
 
 branch_macro <- branch %>% filter(branch == "macro", metric %in% c("brier", "top_branch_accuracy"))
 branch_sum <- mean_ci(branch_macro, c("experiment", "model", "metric"))
 p2b <- ggplot(branch_sum %>% filter(metric == "brier"), aes(model, mean, fill = model)) +
   geom_col(width = .62) + geom_errorbar(aes(ymin = mean - ci, ymax = mean + ci), width = .15, linewidth = .35) +
-  geom_point(data = branch_macro %>% filter(metric == "brier"), aes(y = value), position = position_jitter(width = .08), size = .65, inherit.aes = TRUE) +
+  geom_point(data = branch_macro %>% filter(metric == "brier"), aes(y = value), position = position_jitter(width = .08, seed = 20261201), size = .65, inherit.aes = TRUE) +
   facet_wrap(~experiment) + scale_fill_manual(values = c("baseline latent" = pal[["blue"]], "training mean" = pal[["light"]])) +
   labs(x = NULL, y = "Macro Brier score") + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), legend.position = "bottom")
 p2c <- ggplot(branch_sum %>% filter(metric == "top_branch_accuracy"), aes(model, mean, fill = model)) +
   geom_col(width = .62) + geom_errorbar(aes(ymin = mean - ci, ymax = mean + ci), width = .15, linewidth = .35) +
-  geom_point(data = branch_macro %>% filter(metric == "top_branch_accuracy"), aes(y = value), position = position_jitter(width = .08), size = .65) +
+  geom_point(data = branch_macro %>% filter(metric == "top_branch_accuracy"), aes(y = value), position = position_jitter(width = .08, seed = 20261202), size = .65) +
   facet_wrap(~experiment) + scale_fill_manual(values = c("baseline latent" = pal[["blue"]], "training mean" = pal[["light"]])) +
   labs(x = NULL, y = "Top-branch accuracy") + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), legend.position = "none")
 
 scalar_corr <- scalar %>% filter(metric == "spearman", model == "baseline latent")
 p2d <- ggplot(scalar_corr, aes(value, target, colour = experiment)) +
   geom_vline(xintercept = 0, linetype = 2, colour = pal[["grey"]], linewidth = .3) +
-  geom_point(alpha = .55, size = .75, position = position_jitter(height = .09)) +
+  geom_point(alpha = .55, size = .75, position = position_jitter(height = .09, seed = 20261203)) +
   stat_summary(fun = mean, geom = "point", size = 2.0, shape = 18, position = position_dodge(width = .25)) +
   scale_colour_manual(values = c("in vitro" = pal[["blue"]], cytokine = pal[["teal"]])) +
   labs(x = "Held-clone Spearman correlation", y = NULL, colour = NULL) + theme(legend.position = "bottom")
 
-scalar_mae <- scalar %>% filter(metric == "mae") %>% select(experiment, fold, target, model, value) %>%
-  pivot_wider(names_from = model, values_from = value) %>% mutate(improvement = `training mean` - `baseline latent`)
+scalar_mae <- scalar %>% filter(metric == "mae", model %in% c("early count", "count + state")) %>%
+  select(experiment, fold, target, model, value) %>% pivot_wider(names_from = model, values_from = value) %>%
+  mutate(improvement = 100 * (`early count` - `count + state`) / `early count`)
 p2e <- ggplot(scalar_mae, aes(improvement, target, colour = experiment)) +
   geom_vline(xintercept = 0, linetype = 2, colour = pal[["grey"]], linewidth = .3) +
-  geom_point(alpha = .55, size = .75, position = position_jitter(height = .09)) +
+  geom_point(alpha = .55, size = .75, position = position_jitter(height = .09, seed = 20261204)) +
   stat_summary(fun = mean, geom = "point", size = 2.0, shape = 18, position = position_dodge(width = .25)) +
   scale_colour_manual(values = c("in vitro" = pal[["blue"]], cytokine = pal[["teal"]])) +
-  labs(x = "MAE improvement over training mean", y = NULL) + guides(colour = "none") + theme(legend.position = "none")
+  labs(x = "MAE reduction after count adjustment (%)", y = NULL) + guides(colour = "none") + theme(legend.position = "none")
 
 fig2 <- (p2b | p2c) / (p2d | p2e) + plot_layout(heights = c(1, 1.08)) +
   plot_annotation(tag_levels = "a")
@@ -457,7 +470,7 @@ edfig5 <- p_ed5a+p_ed5b+p_ed5c+plot_layout(widths=c(1.3,1,1))+plot_annotation(ta
 save_pub(edfig5,file.path(ext_dir,"ExtendedData5_spatial_audit"),183,105)
 
 # Clinical comparisons replace response-supervised cluster displays.
-dat <- function(name) read.delim(file.path(project,"results",paste0(name,".tsv")),check.names=FALSE)
+dat <- function(name) read.delim(released_data_path(paste0(name,".tsv")),check.names=FALSE)
 cohort_name <- function(x) recode(x,ispy2="I-SPY2",beataml="BeatAML")
 model_name <- function(x) recode(x,PFE="PFE",clinical="Clinical",clinical_plus_PFE="Clinical + PFE",five_gene="Five genes",clinical_plus_five_gene="Clinical + five genes")
 clinical_reference <- dat("clinical_bootstrap")
@@ -501,8 +514,8 @@ for(ds in unique(dist$dataset)) {
 save_pub(p4e,file.path(ext_dir,"Supplementary11_velocity_eligibility"),130,85)
 cat("Revised manuscript figures exported.\n")
 
-extra <- read.delim(file.path(project,"results/additional_calibration.tsv"))
-extra_dist <- read.delim(file.path(project,"results/additional_distributions.tsv"))
+extra <- read.delim(released_data_path("additional_calibration.tsv"))
+extra_dist <- read.delim(released_data_path("additional_distributions.tsv"))
 curve <- function(d) ggplot(d,aes(predicted,observed,colour=validation))+geom_abline(slope=1,intercept=0,linetype=2,colour=pal[["grey"]],linewidth=.3)+geom_line(linewidth=.4)+geom_point(size=.7)+coord_equal(xlim=c(0,1),ylim=c(0,1))+scale_colour_manual(values=c(replicate=pal[["blue"]],leave_cell_line=pal[["blue"]],leave_perturbation=pal[["blue"]],leave_gem_group=pal[["orange"]]))+labs(x="Mean prediction",y="Mean observed fraction",colour=NULL)+theme(legend.position="bottom",panel.spacing.x=unit(6,"mm"))
 wc <- curve(extra %>% filter(dataset=="Waddington-OT"))+facet_wrap(~target,ncol=3)+guides(colour="none")
 wd <- ggplot(extra_dist %>% filter(dataset=="Waddington-OT"),aes(value))+geom_histogram(bins=20,fill=pal[["blue2"]],colour="white",linewidth=.15)+facet_wrap(~target,ncol=3,scales="free")+labs(x="Observed transport target",y="Targets")
