@@ -94,7 +94,7 @@ relocate_panel_tags <- function(grob) {
     left <- min(lay$l[candidates]); top <- min(lay$t[candidates])
     strips <- which(grepl("^strip-t", lay$name) & lay$l >= left & lay$r <= max(lay$r[candidates]))
     if (nzchar(suffix)) strips <- strips[endsWith(lay$name[strips], suffix)]
-    if (length(strips)) top <- min(top, lay$t[strips])
+    # Align letters to the actual plotting region, below any facet-heading row.
     old <- grob$grobs[[i]]
     label <- old$children[[1]]$label
     if (is.null(label)) next
@@ -259,7 +259,7 @@ p2e <- ggplot(scalar_mae, aes(improvement, target, colour = experiment)) +
   scale_colour_manual(values = c("in vitro" = pal[["blue"]], cytokine = pal[["teal"]])) +
   labs(x = "MAE reduction after count adjustment (%)", y = NULL) + guides(colour = "none") + theme(legend.position = "none")
 
-fig2 <- (p2b | p2c) / (p2d | p2e) + plot_layout(heights = c(1, 1.08)) +
+fig2 <- (patchwork::free(p2b, type = "label", side = "l") | p2c) / (p2d | p2e) + plot_layout(heights = c(1, 1.08)) +
   plot_annotation(tag_levels = "a")
 save_pub(fig2, file.path(main_dir, "Figure2_lineage_prediction"), 183, 126)
 
@@ -424,8 +424,11 @@ p5a <- ggplot(spcells, aes(x, y, colour = intrinsic_resistance_ecosystem)) +
   labs(x = NULL, y = NULL, colour = "Resistance-ecosystem score", title = "Baseline region (su001)") +
   theme_void(base_size = 7.5, base_family = "Helvetica") +
   theme(plot.title = element_text(size = 8.1, face = "bold", hjust = .5, margin = margin(b = 4)),
-    legend.position = "bottom", legend.title = element_text(size = 7), legend.text = element_text(size = 6.5),
-    plot.margin = margin(4, 5, 2, 3))
+    legend.position = "inside", legend.position.inside = c(.70, .055),
+    legend.justification = c(.5, 0), legend.direction = "horizontal",
+    legend.title = element_text(size = 7), legend.text = element_text(size = 6.5),
+    legend.margin = margin(1, 1, 1, 1), legend.background = element_rect(fill = "white", colour = NA),
+    plot.margin = margin(4, 5, 14, 3))
 
 moran <- read_src("figure5", "spatial_autocorrelation") %>% mutate(feature = clean_fate(sub("^intrinsic_", "", feature)), label = sprintf("%.2f", moran_i))
 p5b <- ggplot(moran, aes(feature, sample, fill = moran_i)) + geom_tile(colour = "white", linewidth = .35) + geom_text(aes(label = label), size = 1.35) +
@@ -458,7 +461,7 @@ p5f <- ggplot(sqc, aes(label, value, group = comparison, colour = comparison)) +
 p5a <- wrap_elements(full = p5a + labs(title = NULL, subtitle = NULL))
 p5d <- p5d + theme(legend.position = "bottom", legend.direction = "horizontal")
 p5f <- p5f + labs(y = "Concordance")
-fig5 <- p5a + p5b + p5c + p5d + p5e + p5f +
+fig5 <- p5a + p5b + p5c + p5d + p5e + patchwork::free(p5f, type = "label", side = "l") +
   plot_layout(design = "AABB\nAACC\nDDDD\nEEFF", widths = c(1, 1, 1.05, 1.05), heights = c(1.05, 1, .78, .85)) +
   plot_annotation(tag_levels = "a")
 save_pub(fig5, file.path(main_dir, "Figure5_spatial_niches"), 183, 179)

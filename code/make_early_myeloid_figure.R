@@ -56,7 +56,7 @@ pd <- ggplot(loto,aes(y=removed_target,x=beta))+
  scale_x_continuous(limits=c(-.085,.003),breaks=c(-.08,-.04,0))+
  labs(x='Adjusted cytokine coefficient',y='Omitted target')+base+
  theme(axis.text.y=element_text(size=6.2),axis.title.y=element_text(margin=margin(r=4)))
-figure <- wrap_plots(pa,pb,pc,pd,ncol=2,byrow=TRUE,heights=c(.83,1.25))
+figure <- wrap_plots(pa,pb,free(pc,type='label',side='l'),pd,ncol=2,byrow=TRUE,heights=c(.83,1.25))
 draw_figure <- function() {
  figure_grob <- patchworkGrob(figure)
  for(i in seq_len(4)) {
