@@ -80,11 +80,62 @@ scale_y_reordered <- function(...) {
   scale_y_discrete(labels = function(x) gsub("___.*$", "", x), ...)
 }
 
+# Anchor each panel letter to its plotting region, independently of axis-label width.
+relocate_panel_tags <- function(grob) {
+  if (!inherits(grob, "gtable")) return(grob)
+  grob$grobs <- lapply(grob$grobs, relocate_panel_tags)
+  lay <- grob$layout
+  tags <- which(grepl("^tag($|-)", lay$name))
+  for (i in tags) {
+    suffix <- sub("^tag", "", lay$name[i])
+    candidates <- which(grepl("^panel", lay$name) & !grepl("panel-area", lay$name))
+    if (nzchar(suffix)) candidates <- candidates[endsWith(lay$name[candidates], suffix)]
+    if (!length(candidates)) next
+    left <- min(lay$l[candidates]); top <- min(lay$t[candidates])
+    strips <- which(grepl("^strip-t", lay$name) & lay$l >= left & lay$r <= max(lay$r[candidates]))
+    if (nzchar(suffix)) strips <- strips[endsWith(lay$name[strips], suffix)]
+    if (length(strips)) top <- min(top, lay$t[strips])
+    old <- grob$grobs[[i]]
+    label <- old$children[[1]]$label
+    if (is.null(label)) next
+    # Fixed-aspect facet grids can be centred inside an outer panel cell.
+    # Put their tag into the first true panel rather than into that outer cell.
+    nested <- if (length(candidates) == 1L) grob$grobs[[candidates]] else NULL
+    if (inherits(nested, "gtable") && any(nested$layout$name == "left-l")) {
+      panels <- nested$layout[grepl("^panel-", nested$layout$name), ]
+      tag <- grid::textGrob(label,
+        x = unit(0, "npc") - unit(1.2, "mm"),
+        y = unit(1, "npc") + unit(1.2, "mm"),
+        just = c("right", "bottom"),
+        gp = gpar(fontfamily = "Helvetica", fontface = "bold", fontsize = 8, col = pal[["ink"]]))
+      nested <- gtable::gtable_add_grob(nested, tag, t = min(panels$t), b = min(panels$t),
+        l = min(panels$l), r = min(panels$l), clip = "off", name = "anchored-panel-tag")
+      grob$grobs[[candidates]] <- nested
+      grob$grobs[[i]] <- grid::nullGrob()
+      next
+    }
+    grob$grobs[[i]] <- grid::textGrob(label,
+      x = unit(0, "npc") - unit(1.2, "mm"),
+      y = unit(1, "npc") + unit(1.2, "mm"),
+      just = c("right", "bottom"),
+      gp = gpar(fontfamily = "Helvetica", fontface = "bold", fontsize = 8, col = pal[["ink"]]))
+    grob$layout[i, c("l", "r", "t", "b")] <- list(left, left, top, top)
+    grob$layout$clip[i] <- "off"
+  }
+  grob
+}
+draw_pub <- function(plot) {
+  grob <- if (inherits(plot, "patchwork")) patchwork::patchworkGrob(plot) else ggplot2::ggplotGrob(plot)
+  grob <- relocate_panel_tags(grob)
+  grid.draw(grob)
+}
+
 save_pub <- function(plot, filename, width_mm=183, height_mm=145, dpi=300) {
   aliases <- c(Figure1_study_design="Figure1 study design",Figure2_lineage_prediction="Figure2 lineage prediction",Figure3_generalization="Figure3 generalization",Figure4_mechanism_axes="Figure4 mechanism axes",Figure5_spatial_niches="Figure5 spatial niches",Figure6_patient_fate_embedding="Figure6 patient fate embedding")
   base <- basename(filename)
   selection <- strsplit(Sys.getenv("FIGURE_SELECTION", ""), ",", fixed = TRUE)[[1]]
   if (length(selection) && nzchar(selection[1]) && !base %in% selection) return(invisible(NULL))
+  plot <- plot & theme(plot.title = element_blank(), plot.subtitle = element_blank())
   if(base %in% names(aliases)) filename <- file.path(dirname(filename), aliases[[base]])
   if (base %in% c("Figure1_study_design", "Figure4_mechanism_axes", "Figure5_spatial_niches", "Figure6_patient_fate_embedding", "Supplementary15_matched_cytokine") && capabilities("aqua")) {
     grDevices::quartz(type="pdf",file=paste0(filename,".pdf"),width=width_mm/25.4,height=height_mm/25.4,family="Helvetica")
@@ -93,9 +144,9 @@ save_pub <- function(plot, filename, width_mm=183, height_mm=145, dpi=300) {
   } else {
     grDevices::pdf(paste0(filename,".pdf"),width=width_mm/25.4,height=height_mm/25.4,family="Helvetica",useDingbats=FALSE)
   }
-  print(plot);dev.off()
+  draw_pub(plot);dev.off()
   ragg::agg_png(paste0(filename,".png"),width=width_mm/25.4,height=height_mm/25.4,units="in",res=200,background="white")
-  print(plot);dev.off()
+  draw_pub(plot);dev.off()
 }
 
 mean_ci <- function(data, groups, value = "value") {
@@ -153,17 +204,14 @@ fig1 <- ggplot() +
              shape = 21, fill = "white", size = 2.2, stroke = .65) +
   geom_text(data = axes, aes(x = x - .004, y = 84, label = axis), angle = 55, hjust = 0,
             size = 2.35, colour = pal[["ink"]]) +
-  annotate("text", x = c(.012, .370, .650), y = 100, label = c("a", "b", "c"),
+  annotate("text", x = c(.012, .370, .650), y = 85, label = c("a", "b", "c"),
            hjust = 0, size = 3.1, fontface = "bold") +
-  annotate("text", x = c(.035, .395, .675), y = 100,
-           label = c("Evidence sources", "Prediction targets", "Held-out groups"),
-           hjust = 0, size = 2.85, fontface = "bold", colour = pal[["ink"]]) +
   annotate("point", x = .650, y = 4.5, shape = 16, size = 1.8, colour = "#4A5159") +
   annotate("text", x = .665, y = 4.5, label = "Within source", hjust = 0, size = 2.25, colour = "#4A5159") +
   annotate("point", x = .826, y = 4.5, shape = 21, fill = "white", size = 1.8, stroke = .6, colour = "#4A5159") +
   annotate("text", x = .841, y = 4.5, label = "Transfer", hjust = 0, size = 2.25, colour = "#4A5159") +
   scale_colour_manual(values = evidence_colours, guide = "none") +
-  coord_cartesian(xlim = c(0, 1.015), ylim = c(0, 104), expand = FALSE, clip = "off") +
+  coord_cartesian(xlim = c(0, 1.015), ylim = c(0, 100), expand = FALSE, clip = "off") +
   theme_void(base_family = "Helvetica") + theme(plot.margin = margin(1, 1, 1, 1))
 save_pub(fig1, file.path(main_dir, "Figure1_study_design"), 183, 118)
 
@@ -243,7 +291,7 @@ ablation_plot <- function(label) {
            multiplier = ifelse(metric == "brier", 1000, 1),
            value = baseline_state_increment * multiplier, low = ci_low * multiplier, high = ci_high * multiplier,
            metric_label = factor(metric, levels = c("brier", "spearman"),
-                                 labels = c("Brier\n(x 0.001)", "Spearman\nincrement")))
+                                 labels = paste0(toupper(label), " | ", c("Brier\n(x 0.001)", "Spearman\nincrement"))))
   ggplot(d, aes(value, fate, colour = validation)) +
     geom_vline(xintercept = 0, linetype = 2, colour = pal[["grey"]], linewidth = .3) +
     geom_errorbar(aes(xmin = low, xmax = high), orientation = "y", width = .18, linewidth = .4) +
@@ -335,7 +383,7 @@ p4c <- ggplot(axes, aes(coefficient, feature_order, colour = direction)) +
   figure4_theme + theme(legend.position = "bottom", legend.key.height = unit(2.5, "mm"), legend.margin = margin(t = 0, b = 0), strip.text = element_text(size = 7.5, face = "bold"),
     axis.line.y = element_blank(), axis.ticks.y = element_blank(), panel.spacing.x = unit(7, "mm"))
 
-null_dir <- file.path(project, "results")
+null_dir <- file.path(project,"results")
 null_raw <- read.delim(file.path(null_dir, "axis_permutation.tsv")) %>% filter(replicate >= 0)
 stopifnot(all(table(null_raw$target) == 499))
 null <- read.delim(file.path(null_dir, "axis_permutation_summary.tsv"))
@@ -407,7 +455,7 @@ p5f <- ggplot(sqc, aes(label, value, group = comparison, colour = comparison)) +
   scale_colour_manual(values = c(Moran = pal[["blue"]], `Patient axes` = pal[["teal"]])) + coord_cartesian(ylim = c(.95,1.005)) +
   labs(x = "Minimum transcripts (primary = 5)", y = "Concordance with primary", colour = NULL) + theme(legend.position = "bottom")
 
-p5a <- wrap_elements(full = p5a)
+p5a <- wrap_elements(full = p5a + labs(title = NULL, subtitle = NULL))
 p5d <- p5d + theme(legend.position = "bottom", legend.direction = "horizontal")
 p5f <- p5f + labs(y = "Concordance")
 fig5 <- p5a + p5b + p5c + p5d + p5e + p5f +
@@ -511,6 +559,8 @@ for(ds in unique(dist$dataset)) {
  fname <- if(ds=="MIX-seq") "Supplementary10_mixseq_distributions" else if(grepl("in_vitro",ds)) "Supplementary8_larry_in_vitro_distributions" else "Supplementary9_larry_cytokine_distributions"
  save_pub(pp,file.path(ext_dir,fname),183,if(ds=="MIX-seq") 75 else 160)
 }
+vel <- read_src("figure4", "velocity_eligibility") %>% mutate(dataset=sub("\\.h5ad$","",file), eligible=ifelse(rna_velocity_eligible=="True","eligible","ineligible"))
+p4e <- ggplot(vel,aes(1,reorder(dataset,cells),fill=eligible))+geom_tile(colour="white",width=.65)+geom_text(aes(label=paste0(format(cells,big.mark=",")," cells\nno spliced/unspliced")),size=1.55)+scale_fill_manual(values=c(ineligible=pal[["light"]],eligible=pal[["teal"]]))+scale_x_continuous(NULL,breaks=NULL)+labs(y=NULL)+theme(legend.position="none")
 save_pub(p4e,file.path(ext_dir,"Supplementary11_velocity_eligibility"),130,85)
 cat("Revised manuscript figures exported.\n")
 
@@ -551,7 +601,6 @@ cytokine_panel <- function(branch, title) {
   ) %>% mutate(condition = factor(condition, levels = c("M-CSF", "G-CSF")), x = position + horizontal_offset)
   means <- rows %>% group_by(position) %>% summarise(value = mean(value), .groups = "drop")
   estimate <- matched_summary %>% filter(endpoint == paste0(branch, "_G_minus_M"))
-  subtitle <- sprintf("G-CSF minus M-CSF: %+.1f pp\nFamily 95%% interval: %.1f to %.1f pp", 100*estimate$paired_mean_difference, 100*estimate$family_low, 100*estimate$family_high)
   ggplot(rows, aes(x, value, group = clone_id)) +
     geom_line(colour = "#BDC4CA", linewidth = .3, alpha = .48) +
     geom_point(aes(colour = condition), size = 1.1, alpha = .65) +
@@ -560,7 +609,7 @@ cytokine_panel <- function(branch, title) {
     scale_x_continuous(breaks = 1:2, labels = c("M-CSF", "G-CSF"), limits = c(.65, 2.35)) +
     scale_y_continuous(breaks = seq(0, 1, .25), labels = label_percent(accuracy = 1)) +
     coord_cartesian(ylim = c(-.02, 1.03)) +
-    labs(x = "Cytokine condition", y = "Observed descendant fraction", colour = NULL, title = title, subtitle = subtitle) +
+    labs(x = "Cytokine condition", y = paste0(tools::toTitleCase(branch), " descendant fraction"), colour = NULL) +
     theme(legend.position = "bottom", plot.subtitle = element_text(size = 7, lineheight = 1.1),
           plot.title = element_text(size = 8.2, margin = margin(b = 4)), plot.margin = margin(4, 5, 3, 3))
 }
